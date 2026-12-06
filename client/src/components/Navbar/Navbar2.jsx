@@ -1,27 +1,39 @@
-import React from 'react'
-import './Navbar.css'
-import { Link } from 'react-router-dom'
-const Navbar = () => {
-  return (
-    <>
-    <div className="navbar">
-          <div className="container-left">
-      <div className="elements"><Link className='link' to="/">Home</Link></div>
-      <div className="elements"><Link className='link' to="/about">Plan</Link></div>
-      <div className="dropdown">
-    <a href="javascript:void(0)" class="dropbtn">Account</a>
-    <div className="dropdown-content">
-      <a href="/login">Login</a>
-      <a href="/register">Register</a>
-      {/* <a href="/forget">Forgot Password</a> */}
-    </div>
-    </div>
-   
-    </div>
-    
-    </div>
-    </>
-  )
-}
+import { useContext, useState } from "react";
+import { Link, NavLink, useNavigate } from "react-router-dom";
+import { toast } from "react-toastify";
+import { api, UserContext } from "../UserContext";
 
-export default Navbar
+export default function Navbar() {
+  const { userInfo, setUserInfo } = useContext(UserContext);
+  const [signingOut, setSigningOut] = useState(false);
+  const navigate = useNavigate();
+
+  async function logout() {
+    setSigningOut(true);
+    try {
+      const response = await fetch(api + "/logout", { credentials: "include", method: "POST" });
+      if (!response.ok) throw new Error();
+      setUserInfo({});
+      navigate("/login");
+    } catch {
+      toast.error("Could not sign out. Please try again.");
+    } finally {
+      setSigningOut(false);
+    }
+  }
+
+  return (
+    <header className="site-header">
+      <nav className="nav-inner" aria-label="Main navigation">
+        <Link className="brand" to="/"><span className="brand-mark" aria-hidden="true" />Sky Box</Link>
+        <div className="nav-links">
+          <NavLink to="/" end>Home</NavLink>
+          <NavLink to="/updo">Workspace</NavLink>
+        </div>
+        {userInfo.email
+          ? <button className="button secondary nav-action" onClick={logout} disabled={signingOut}>Sign out</button>
+          : <NavLink className="button secondary nav-action" to="/login">Sign in</NavLink>}
+      </nav>
+    </header>
+  );
+}

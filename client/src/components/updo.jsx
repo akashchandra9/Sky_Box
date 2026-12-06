@@ -1,56 +1,34 @@
-import React, { useEffect, useContext, useState } from "react";
-import {useNavigate,useLocation} from "react-router-dom"
-import './file.css'
-import 'react-toastify/dist/ReactToastify.css';
-import { ToastContainer, toast } from 'react-toastify';
-import { UserContext } from './UserContext';
-const Updo = () => {
-  useEffect(() => {
-    fetch(process.env.React_App_Host_Api+"/profile", {
-      credentials: "include",
-    }).then((response) => {
-      response.json().then((userInfo) => {
-        setUserInfo(userInfo);
-      });
-    });
-  }, []);
-  const { setUserInfo, userInfo } = useContext(UserContext);
-const navigate = useNavigate();
-  const usermail=userInfo.email;
-    function upload(){
-        navigate('/detail')
-    }
-    function download(){
-        navigate('/down')
-    }
-    function logout(){
-      fetch(process.env.React_App_Host_Api+"/logout", {
-      credentials: "include",
-      method: "POST",
-    });
-    setUserInfo("");
-    toast("success");
-      navigate('/login')
-      
-  }
+import { useContext } from "react";
+import { Link } from "react-router-dom";
+import { UserContext } from "./UserContext";
 
-return (
-	<>
-    
+export function FileActions({ signedIn }) {
+  return (
+    <div className="file-actions">
+      <Link className="action-card" to={signedIn ? "/detail" : "/login"} state={{ next: "/detail" }}>
+        <span className="tile-icon" aria-hidden="true">↑</span>
+        <div><h2>Upload files</h2><p>Choose files from your device.</p></div>
+        <span className="card-arrow" aria-hidden="true">↗</span>
+      </Link>
+      <Link className="action-card" to={signedIn ? "/down" : "/login"} state={{ next: "/down" }}>
+        <span className="tile-icon mint" aria-hidden="true">↓</span>
+        <div><h2>Browse files</h2><p>Find, preview and download your files.</p></div>
+        <span className="card-arrow" aria-hidden="true">↗</span>
+      </Link>
+    </div>
+  );
+}
 
-<p>Hello  {!usermail && <p>Please Login</p>} {usermail} {usermail && <a className="logout-link" onClick={logout}>Logout</a>}</p>
-
-<ToastContainer />
-
- 
- 
-
-  <button className='upbutton' onClick={upload}><b>Upload</b></button>
-  <br></br><br></br>
-  <button className='downbutton' onClick={download}><b>Download</b></button>
-  
-	</>
-)
-};
-
-export default Updo;
+export default function Updo() {
+  const { userInfo, checkingSession } = useContext(UserContext);
+  return (
+    <section>
+      <div className="page-heading">
+        <h1>Your workspace</h1>
+        {userInfo.email && <p>{userInfo.email}</p>}
+        {!userInfo.email && !checkingSession && <p>Sign in to upload and manage your files.</p>}
+      </div>
+      <FileActions signedIn={Boolean(userInfo.email)} />
+    </section>
+  );
+}

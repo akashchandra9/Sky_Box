@@ -1,96 +1,45 @@
-import React from 'react';
-import {Navigate, useNavigate} from "react-router-dom"
-import './login.css'
-import axios from 'axios'
-import  { useState } from "react";
-import { ToastContainer, toast } from 'react-toastify';
-import 'react-toastify/dist/ReactToastify.css';
-const Forget = () => {
-const navigate = useNavigate();
+import { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import axios from "axios";
+import { toast } from "react-toastify";
 
-const[backenddata,setbackenddata]=useState([])
+export default function Forget() {
+  const navigate = useNavigate();
+  const [username, setUsername] = useState("");
+  const [codeSent, setCodeSent] = useState(false);
 
-  const[username,setusername]=useState('')
-  const[otp,setotp]=useState('')
-  function senddata(){ 
-    var passw={
-      username:username
-      
-    }
-   
-
-    var user = {
-      otp:otp
-    }
-    axios.post('/api/otp',user)
-    .then(res=>{
-      console.log(res)
-      if(res.data==='correct'){
-      toast.success(res.data)
-      navigate('/pass', { state: { username: username } });
+  async function submit(event) {
+    event.preventDefault();
+    try {
+      if (codeSent) {
+        const otp = new FormData(event.currentTarget).get("otp");
+        const { data } = await axios.post("/api/otp", { otp });
+        if (data === "correct") navigate("/pass", { state: { username } });
+        else toast.error(data);
+      } else {
+        const { data } = await axios.post("/api/forget", { username });
+        if (data === "no") toast.error("Check your username.");
+        else {
+          setCodeSent(true);
+          toast.info("Verification code sent to " + data);
+        }
       }
-      else{
-        toast.error(res.data)
-      }
-
-    }).catch(err=>{
-      setbackenddata(err);
-      
-    })
-
+    } catch {
+      toast.error("Could not complete your request. Please try again.");
+    }
   }
 
-
-  function showDiv() {
-   
-    var user2 = {
-        username:username
-      }
-    
-    axios.post('/api/forget',user2)
-    .then(res=>{
-      console.log(res)
-      if(res.data==='no')
-      {
-        toast.info("Please enter correct username")
-      }
-      else{
-      toast.info('otp send to '+res.data)
-      document.getElementById('show').style.display = "inline";}
-
-    }).catch(err=>{
-      setbackenddata(err);
-      
-    })
-    
- }
-	
-return (
-	<>
-	
-    <div className="App">
-
-  <div className='form2'>
-    <form>
-  <label for="username"><b>Username:</b></label>
-  <input type="text" id="username" placeholder='Username' value={username} onChange={(e)=>{setusername(e.target.value)}} /><a href='#' onClick={()=>{showDiv()}}>send otp</a><br></br>
-  <div id="show" style={{display:'none'}}>
-  <label for="otp"><b>OTP:</b></label>
-  <input type="text" id="otp" placeholder='OTP:' value={otp} onChange={(e)=>{setotp(e.target.value)}} /><br></br>
-  <button className='log' onClick={senddata} ><b>Proceed</b></button>
-
-  </div>
-  </form>
-  
-  <ToastContainer />
-  
-  
-  </div>
-  </div>
-    
-
-	</>
-)
-};
-
-export default Forget;
+  return (
+    <section className="panel auth">
+      <h1>Reset password</h1>
+      <form onSubmit={submit}>
+        <label>Username<input value={username} onChange={event => setUsername(event.target.value)}
+          autoComplete="username" readOnly={codeSent} required /></label>
+        {codeSent && <label>Verification code<input name="otp" inputMode="numeric"
+          autoComplete="one-time-code" required /></label>}
+        <button className="button primary">{codeSent ? "Verify code" : "Send code"}</button>
+      </form>
+      <p className="auth-footer"><Link to="/login">Back to sign in</Link></p>
+    </section>
+  );
+}

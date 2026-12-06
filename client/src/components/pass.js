@@ -1,68 +1,39 @@
-import React from 'react';
-import {Navigate, useNavigate,useLocation} from "react-router-dom"
-import './login.css'
-import axios from 'axios'
-import  { useState } from "react";
-import { ToastContainer, toast } from 'react-toastify';
-import 'react-toastify/dist/ReactToastify.css';
-const Pass = () => {
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
+import axios from "axios";
+import { toast } from "react-toastify";
 
+export default function Pass() {
+  const { state } = useLocation();
   const navigate = useNavigate();
-  const location = useLocation();
-  const {username}  = location.state;
+  const username = state?.username;
+  if (!username) return <Navigate to="/forget" replace />;
 
-  const[password,setpass]=useState('')
-  const[cpassword,setcpass]=useState('')
-  function pass(){ 
-
-    var user = {
-      username:username,
-      password:password,
-      cpassword:cpassword
+  async function submit(event) {
+    event.preventDefault();
+    const { password, cpassword } = Object.fromEntries(new FormData(event.currentTarget));
+    if (password !== cpassword) {
+      toast.error("Passwords must match.");
+      return;
     }
-    axios.post('/api/pass',user)
-    .then(res=>{
-      console.log(res)
-        
-      toast.info(res.data)
-      
-      if(res.data=='Password updated'){
-        toast.info(res.data)
-        navigate('/login')
-      }
-      
-
-
-      });
-
+    try {
+      const { data } = await axios.post("/api/pass", { username, password, cpassword });
+      if (data === "Password updated") {
+        toast.success(data);
+        navigate("/login");
+      } else toast.error(data);
+    } catch {
+      toast.error("Could not update your password. Please try again.");
+    }
   }
 
-
-	
-return (
-	<>
-  
-		
-   
-
-  <div className='form2'>
-    <form>
-  <label for="password"><b>New Password:</b></label>
-  <input type="password" id="username" placeholder='new password' value={password} onChange={(e)=>{setpass(e.target.value)}} /><br></br>
-  
-  <label for="cpassword"><b>Confirm New Password:</b></label>
-  <input type="password" id="otp" placeholder='confirm new password' value={cpassword} onChange={(e)=>{setcpass(e.target.value)}} /><br></br>
-  </form>
-  <button className='log' onClick={pass} ><b>Confirm</b></button>
-
-  <ToastContainer />
-  
-  
- 
-  
-  </div>
-	</>
-)
-};
-
-export default Pass;
+  return (
+    <section className="panel auth">
+      <h1>Set a new password</h1>
+      <form onSubmit={submit}>
+        <label>New password<input name="password" type="password" autoComplete="new-password" required /></label>
+        <label>Confirm password<input name="cpassword" type="password" autoComplete="new-password" required /></label>
+        <button className="button primary">Update password</button>
+      </form>
+    </section>
+  );
+}

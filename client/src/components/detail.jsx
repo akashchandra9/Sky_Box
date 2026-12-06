@@ -1,97 +1,99 @@
-import React, { useEffect, useContext, useState } from "react";
-import {useNavigate,useLocation} from "react-router-dom"
-import './file.css'
-import axios from 'axios'
-import {useDropzone} from 'react-dropzone'
-import Dropzone from 'react-dropzone';
-import { ToastContainer, toast } from 'react-toastify';
-import 'react-toastify/dist/ReactToastify.css';
-import { UserContext } from "./UserContext";
-import './pro.css'
-const Detail = () => {
+import { useContext, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import axios from "axios";
+import { useDropzone } from "react-dropzone";
+import { toast } from "react-toastify";
+import { api, UserContext } from "./UserContext";
+import { TransferProgress, WorkspaceHeading } from "./FileUI";
+
+function SelectedImage({ file }) {
+  const [url, setUrl] = useState("");
+
   useEffect(() => {
-    fetch(process.env.React_App_Host_Api+"/profile", {
-      credentials: "include",
-    }).then((response) => {
-      response.json().then((userInfo) => {
-        setUserInfo(userInfo);
-      });
-    });
-  }, []);
-  const { setUserInfo, userInfo } = useContext(UserContext);
-  const email =userInfo.email;  
-  const [uploadProgress, setUploadProgress] = useState(0);
+    const objectUrl = URL.createObjectURL(file);
+    setUrl(objectUrl);
+    return () => URL.revokeObjectURL(objectUrl);
+  }, [file]);
 
-var user = {
-  email:email
+  return url && <img className="file-thumbnail" src={url} alt="" />;
 }
-    const [selectedFile, setSelectedFile] = useState([]);
-    const handleFileUpload = () => {
-      const formData = new FormData();
-      selectedFile.forEach((file2)=>{
-        formData.append('file',file2)
-      })
-  axios.post(process.env.React_App_Host_Api+'/api/upload/user',user);
-      axios
-        .post(process.env.React_App_Host_Api+'/api/upload', formData, {
-          headers: {
-            'Content-Type': 'multipart/form-data',
-          },
-          onUploadProgress: (progressEvent) => {
-            const progress = Math.round((progressEvent.loaded / progressEvent.total) * 100);
-            setUploadProgress(progress);
-          },
-        })
-        .then(res => {
-          toast.success(res.data);
-          setUploadProgress(0);
-        })
-        .catch((error) => {
-          console.error(error);
-        });
-      }
-      const filePreviews = selectedFile.map((file, index) => (
-        <div key={index}>
-          {file.type.startsWith('image/') ? (
-            <img
-              src={URL.createObjectURL(file)}
-              alt={file.name}
-              style={{ maxWidth: '200px' }}
-            />
-          ) : (
-            <p>{file.name}</p>
-          )}
+
+export default function Detail() {
+  const { userInfo, checkingSession } = useContext(UserContext);
+  const [files, setFiles] = useState([]);
+  const [uploading, setUploading] = useState(false);
+  const [progress, setProgress] = useState(null);
+  const { getRootProps, getInputProps, isDragActive, open } = useDropzone({
+    onDrop: setFiles,
+    disabled: uploading,
+    noClick: true,
+    noKeyboard: true,
+  });
+
+  async function upload() {
+    setUploading(true);
+    setProgress(null);
+    const body = new FormData();
+    files.forEach(file => body.append("file", file));
+
+    try {
+      // The existing backend sets the upload user without sending a response.
+      const setup = new AbortController();
+      void axios.post(api + "/api/upload/user", { email: userInfo.email }, { signal: setup.signal })
+        .catch(() => {});
+      await axios.post(api + "/api/upload", body, {
+        onUploadProgress: ({ loaded, total }) => {
+          if (total) setProgress(Math.round(loaded / total * 100));
+        },
+      }).finally(() => setup.abort());
+      toast.success("Upload complete.");
+      setFiles([]);
+    } catch {
+      toast.error("Upload failed. Your selected files are ready to retry.");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  return (
+    <>
+      <WorkspaceHeading title="Upload files" description="Choose one or more files from your device." />
+      <section className="panel">
+        <div {...getRootProps({ className: isDragActive ? "drop-area dragging" : "drop-area" })}>
+          <input {...getInputProps()} />
+          <span className="tile-icon" aria-hidden="true">↑</span>
+          <h2>{isDragActive ? "Drop files here" : "Drag files here"}</h2>
+          <button className="button secondary" onClick={open} disabled={uploading}>Choose files</button>
         </div>
-      ));
-
-return (
-	<>
-  <p>{email}</p>
-		
-    <div className='dropzone'>
-      <Dropzone onDrop={(acceptedFiles) => setSelectedFile(acceptedFiles)}>
-        {({ getRootProps, getInputProps }) => (
-          <div {...getRootProps()}>
-            <input {...getInputProps({multiple:true}) }/>
-            <p>Drag and drop a file here, or click to select a file</p>
-          </div>
-          
+        {files.length > 0 && (
+          <ul className="file-list" aria-label="Selected files">
+            {files.map((file, index) => (
+              <li key={index} className="file-row">
+                <div className="selected-file">
+                  {file.type.startsWith("image/") && <SelectedImage file={file} />}
+                  <span className="file-name">{file.name}</span>
+                </div>
+                <button className="button secondary" disabled={uploading}
+                  aria-label={`Remove ${file.name}`}
+                  onClick={() => setFiles(current => current.filter((_, itemIndex) => itemIndex !== index))}>
+                  Remove
+                </button>
+              </li>
+            ))}
+          </ul>
         )}
-      </Dropzone>
-      <button onClick={handleFileUpload}>Upload File</button>
-      {uploadProgress > 0 && (
-          <div className='progress-bar' style={{ width: `${uploadProgress}%` }}>
-            {uploadProgress}%
-          </div>
-        )}
-     
-    </div>
-    {filePreviews}
+        <div className="actions panel-actions">
+          <button className="button primary" onClick={upload}
+            disabled={uploading || !files.length || !userInfo.email}>
+            {uploading ? "Uploading…" : files.length > 1 ? `Upload ${files.length} files` : "Upload file"}
+          </button>
+          {!userInfo.email && !checkingSession &&
+            <Link to="/login" state={{ next: "/detail" }}>Sign in to upload</Link>}
+        </div>
+        {uploading && <TransferProgress label="Upload progress" value={progress} />}
+      </section>
+    </>
+  );
+}
 
-  
-<ToastContainer/>
-	</>
-)
-};
 
-export default Detail;
