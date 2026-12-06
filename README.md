@@ -74,7 +74,7 @@ Open [localhost:3000](http://localhost:3000) and choose **FastAPI**. Use `localh
 
 Use Node.js 22 or newer. Copy [server/.env.example](server/.env.example) to `server/.env` for local development. On Render, set these variables on the Express service before deploying.
 
-- `MONGO_URI` is the Atlas connection string. Use a dedicated account with access limited to the SkyBox database. The existing deployment uses the `test` database.
+- `MONGO_URI` is the Atlas connection string. Grant the Express account read/write access to `skybox`. Express explicitly selects this database and uses `skybox.users` for registration and login. Before switching an existing deployment, copy the accounts from `test.skies` into `skybox.users`, preserving IDs and bcrypt hashes. Only copy the SkyBox collection because `test` also contains unrelated applications.
 - `JWT_SECRET` is an independent random signing key of at least 32 bytes. Generate a fresh value for each backend. Rotating a key signs users out.
 
 Rotate previously exposed credentials at the providers. Removing values from source leaves earlier Git revisions accessible.

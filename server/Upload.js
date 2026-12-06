@@ -13,6 +13,6 @@ const UserSchema = new Schema({
   
 });
 
-const UserModel = model("Sky", UserSchema);
+const UserModel = model("Sky", UserSchema, "users");
 
 module.exports = UserModel;

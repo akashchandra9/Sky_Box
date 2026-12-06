@@ -375,8 +375,8 @@ app.post('/api/delete',(req,res)=>{
 
 
 const port = Number(process.env.PORT || 5000);
-mongoose.connect(MONGO_URI).then(() => {
-  app.listen(port, () => console.log("MongoDB connected. Listening on port", port));
+mongoose.connect(MONGO_URI, { dbName: "skybox" }).then(() => {
+  app.listen(port, () => console.log("MongoDB connected to skybox. Listening on port", port));
 }).catch(() => {
   console.error("MongoDB connection failed. Check MONGO_URI and Atlas network access.");
   process.exit(1);
