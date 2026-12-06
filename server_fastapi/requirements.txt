@@ -1,8 +1,8 @@
 fastapi
 uvicorn
-pymongo
 bcrypt
 PyJWT
 python-multipart
 email-validator
 python-dotenv
+psycopg[binary]>=3.2

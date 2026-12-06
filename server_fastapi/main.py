@@ -1,4 +1,6 @@
+import logging
 import os
+from contextlib import asynccontextmanager
 import re
 import secrets
 import shutil
@@ -16,21 +18,42 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse as Text
 from fastapi.staticfiles import StaticFiles
 from dotenv import load_dotenv
-from pymongo.server_api import ServerApi
-from pymongo import MongoClient
-from pymongo.errors import DuplicateKeyError
+import psycopg
+from psycopg.rows import dict_row
 
 base = Path(__file__).resolve().parent
 root = Path(os.getenv("UPLOAD_DIR", base / "uploads")).resolve()
 build = Path(os.getenv("BUILD_DIR", base / "build"))
 load_dotenv(base / ".env")
 key = os.environ["JWT_SECRET"]
-db = MongoClient(os.environ["MONGO_URI"], server_api=ServerApi("1", strict=True, deprecation_errors=True)).get_default_database(default="test")
-users = db.skies
+logger = logging.getLogger("uvicorn.error")
+
+
+def connect():
+    url = os.getenv("DATABASE_URL_POOLED") or os.environ["DATABASE_URL"]
+    return psycopg.connect(url, row_factory=dict_row, prepare_threshold=None, connect_timeout=10)
+
+
 secure = os.getenv("COOKIE_SECURE", "true").lower() == "true"
 cookies = dict(httponly=True, secure=secure, samesite="none" if secure else "lax")
 origins = os.getenv("ORIGINS", "http://localhost:3000,http://192.168.219.249,https://sky-wcpy.onrender.com,https://skybox.onrender.com").split(",")
-app = FastAPI()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    try:
+        with connect() as db:
+            db.execute("SELECT 1 FROM public.users LIMIT 1")
+            logger.info("PostgreSQL connected | database=%s | public.users readable", db.info.dbname)
+    except (psycopg.Error, KeyError) as exc:
+        raise RuntimeError(
+            f"PostgreSQL startup check failed ({type(exc).__name__}). "
+            "Check database settings, connectivity and access to public.users."
+        ) from None
+    yield
+
+
+app = FastAPI(lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=True,
                    allow_methods=["GET", "POST"], allow_headers=["*"])
 
@@ -106,23 +129,27 @@ def register(data=Depends(fields)):
     try:
         validate_email(user["email"], check_deliverability=False)
         child(root, user["email"])
-        users.create_index("email", unique=True)
-        result = users.insert_one(dict(user, password=bcrypt.hashpw(password, bcrypt.gensalt()).decode()))
+        uid = secrets.token_hex(12)
+        hashed = bcrypt.hashpw(password, bcrypt.gensalt()).decode()
+        with connect() as db:
+            db.execute("INSERT INTO public.users (id,username,fullname,email,password) VALUES (%s,%s,%s,%s,%s)",
+                       (uid, user["username"], user["fullname"], user["email"], hashed))
     except EmailNotValidError:
         return JSONResponse({"error": "Invalid email"}, 400)
-    except DuplicateKeyError:
+    except psycopg.errors.UniqueViolation:
         return JSONResponse({"error": "Email already registered"}, 400)
-    return dict(user, _id=str(result.inserted_id))
+    return dict(user, _id=uid)
 
 
 @app.post("/login", openapi_extra=body_schema("email", "password"))
 def login(response: Response, data=Depends(fields)):
-    user = users.find_one({"email": data.get("email", "")})
+    with connect() as db:
+        user = db.execute("SELECT * FROM public.users WHERE email=%s", (data.get("email", ""),)).fetchone()
     if not user:
         return JSONResponse("User not found", 400)
     if not bcrypt.checkpw(data.get("password", "").encode()[:72], user["password"].encode()):
         return JSONResponse("Wrong password", 400)
-    info = dict(email=user["email"], id=str(user["_id"]))
+    info = dict(email=user["email"], id=user["id"])
     now = int(time.time())
     response.set_cookie("token", jwt.encode(dict(info, iat=now, exp=now+86400), key), **cookies)
     return info
@@ -145,7 +172,7 @@ def setup(data=Depends(owned)):
 
 
 @app.post("/api/upload")
-def upload(file: list[UploadFile], directory=Depends(folder)):
+def upload(file: list[UploadFile], directory=Depends(folder), info=Depends(session)):
     if len(file) > 100:
         raise HTTPException(400, "Maximum 100 files")
     targets = [child(directory, item.filename) for item in file]
@@ -155,12 +182,28 @@ def upload(file: list[UploadFile], directory=Depends(folder)):
                 shutil.copyfileobj(item.file, output)
         for index, target in enumerate(targets):
             (Path(staging) / str(index)).replace(target)
+    sync_files(directory, info["id"])
     return Text("done")
 
 
+def sync_files(directory, owner):
+    with connect() as db:
+        db.execute("SELECT id FROM public.users WHERE id=%s FOR UPDATE", (owner,))
+        entries = sorted((p.name, p.stat().st_size) for p in directory.iterdir()
+                         if p.is_file() and not p.is_symlink())
+        db.execute("DELETE FROM public.files WHERE owner=%s AND NOT (name=ANY(%s))",
+                   (owner, [name for name, size in entries]))
+        with db.cursor() as cursor:
+            cursor.executemany("""INSERT INTO public.files(owner,name,size_bytes) VALUES (%s,%s,%s)
+                ON CONFLICT(owner,name) DO UPDATE SET size_bytes=excluded.size_bytes
+                WHERE files.size_bytes<>excluded.size_bytes""",
+                [(owner, name, size) for name, size in entries])
+    return [name for name, size in entries]
+
+
 @app.post("/api/files", openapi_extra=body_schema("email", optional=("email",)))
-def files(data=Depends(owned), directory=Depends(folder)):
-    return sorted(p.name for p in directory.iterdir() if p.is_file() and not p.is_symlink())
+def files(data=Depends(owned), directory=Depends(folder), info=Depends(session)):
+    return sync_files(directory, info["id"])
 
 
 def existing(directory, name):
@@ -181,27 +224,23 @@ def download(data=Depends(owned), directory=Depends(folder)):
 
 
 @app.post("/api/delete", openapi_extra=body_schema("email", "download", optional=("email",)))
-def delete(data=Depends(owned), directory=Depends(folder)):
+def delete(data=Depends(owned), directory=Depends(folder), info=Depends(session)):
     existing(directory, data.get("download", "")).unlink()
+    sync_files(directory, info["id"])
     return Text("Deleted")
 
 
 def account(data):
-    query = {"username": data.get("username", "")}
-    matches = list(users.find(query).limit(2))
-    if len(matches) == 1:
-        return users, matches[0], matches[0]["email"]
-    if not matches:
-        legacy = db.registers.find_one(query)
-        if legacy:
-            return db.registers, legacy, legacy["gmail"]
-    return None
+    with connect() as db:
+        matches = db.execute("SELECT id,email,fullname FROM public.users WHERE username=%s LIMIT 2",
+                             (data.get("username", ""),)).fetchall()
+    return matches[0] if len(matches) == 1 else None
 
 
 @app.post("/api/site", openapi_extra=body_schema("username"))
 def site(data=Depends(fields)):
     result = account(data)
-    return Text(result[1]["fullname"] if result else "no")
+    return Text(result["fullname"] if result else "no")
 
 
 @app.post("/api/forget", openapi_extra=body_schema("username"))
@@ -209,7 +248,7 @@ def forget(response: Response, data=Depends(fields)):
     result = account(data)
     if not result:
         return "no"
-    collection, user, address = result
+    address = result["email"]
     if not os.getenv("SMTP_HOST"):
         raise HTTPException(503, "Configure SMTP")
     code = str(secrets.randbelow(900000)+100000)
@@ -225,20 +264,24 @@ def forget(response: Response, data=Depends(fields)):
         if os.getenv("SMTP_USER"):
             smtp.login(os.environ["SMTP_USER"], os.environ["SMTP_PASSWORD"])
         smtp.send_message(message)
-    db.resets.replace_one({"_id": ticket}, dict(owner=user["_id"], collection=collection.name,
-        code=code, attempts=0, expires=time.time()+600), upsert=True)
+    with connect() as db:
+        db.execute("DELETE FROM public.password_reset_tokens WHERE expires <= now() OR owner=%s", (result["id"],))
+        db.execute("""INSERT INTO public.password_reset_tokens(ticket,owner,code,expires)
+                      VALUES (%s,%s,%s,now()+interval '10 minutes')""", (ticket,result["id"],code))
     response.set_cookie("reset", ticket, max_age=600, **cookies)
     return address
 
 
 @app.post("/api/otp", openapi_extra=body_schema("otp"))
 def otp(request: Request, data=Depends(fields)):
-    query = {"_id": request.cookies.get("reset"), "expires": {"$gt": time.time()},
-             "attempts": {"$lt": 5}, "code": {"$exists": True}}
-    record = db.resets.find_one_and_update(query, {"$inc": {"attempts": 1}})
-    if record and secrets.compare_digest(record["code"].encode(), data.get("otp", "").encode()):
-        db.resets.update_one({"_id": record["_id"]}, {"$unset": {"code": ""}, "$set": {"verified": True}})
-        return Text("correct")
+    ticket = request.cookies.get("reset")
+    with connect() as db:
+        record = db.execute("""UPDATE public.password_reset_tokens SET attempts=attempts+1
+            WHERE ticket=%s AND expires>now() AND attempts<5 AND code IS NOT NULL RETURNING code""",
+            (ticket,)).fetchone()
+        if record and secrets.compare_digest(record["code"].encode(), data.get("otp", "").encode()):
+            db.execute("UPDATE public.password_reset_tokens SET code=NULL WHERE ticket=%s", (ticket,))
+            return Text("correct")
     return Text("incorrect")
 
 
@@ -250,15 +293,17 @@ def reset(request: Request, data=Depends(fields)):
     if len(password) < 8 or len(password.encode()) > 72 or not all(
             re.search(pattern, password) for pattern in ("[a-z]", "[A-Z]", "[0-9]", r"[^a-zA-Z0-9]")):
         return Text("password must have min one lowercase,one uppercase,one special,8 characters long")
-    record = db.resets.find_one_and_delete({"_id": request.cookies.get("reset"),
-        "verified": True, "expires": {"$gt": time.time()}})
-    if not record:
-        raise HTTPException(403)
-    result = db[record["collection"]].update_one(
-        {"_id": record["owner"], "username": data.get("username", "")},
-        {"$set": {"password": bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()}})
-    if not result.matched_count:
-        raise HTTPException(403)
+    with connect() as db:
+        record = db.execute("""DELETE FROM public.password_reset_tokens
+            WHERE ticket=%s AND code IS NULL AND expires>now() RETURNING owner""",
+            (request.cookies.get("reset"),)).fetchone()
+        if not record:
+            raise HTTPException(403)
+        hashed = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
+        result = db.execute("UPDATE public.users SET password=%s WHERE id=%s AND username=%s",
+                            (hashed, record["owner"], data.get("username", "")))
+        if not result.rowcount:
+            raise HTTPException(403)
     return Text("Password updated")
 
 
