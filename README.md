@@ -72,7 +72,12 @@ Open [localhost:3000](http://localhost:3000) and choose **FastAPI**. Use `localh
 
 ### 3. Optional original server
 
-To use **Original** locally, review the MongoDB connection and signing secret in [server.js](server/server.js) and configure your own development credentials before starting it. Keep credentials out of version control.
+Use Node.js 22 or newer. Copy [server/.env.example](server/.env.example) to `server/.env` for local development. On Render, set these variables on the Express service before deploying.
+
+- `MONGO_URI` is the Atlas connection string. Use a dedicated account with access limited to the SkyBox database. The existing deployment uses the `test` database.
+- `JWT_SECRET` is an independent random signing key of at least 32 bytes. Generate a fresh value for each backend. Rotating a key signs users out.
+
+Rotate previously exposed credentials at the providers. Removing values from source leaves earlier Git revisions accessible.
 
 ```powershell
 cd server
