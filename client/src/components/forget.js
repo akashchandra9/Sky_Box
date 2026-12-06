@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import axios from "axios";
+import { api } from "./UserContext";
 import { toast } from "react-toastify";
 
 export default function Forget() {
@@ -13,11 +14,11 @@ export default function Forget() {
     try {
       if (codeSent) {
         const otp = new FormData(event.currentTarget).get("otp");
-        const { data } = await axios.post("/api/otp", { otp });
+        const { data } = await axios.post(api + "/api/otp", { otp }, { withCredentials: true });
         if (data === "correct") navigate("/pass", { state: { username } });
         else toast.error(data);
       } else {
-        const { data } = await axios.post("/api/forget", { username });
+        const { data } = await axios.post(api + "/api/forget", { username }, { withCredentials: true });
         if (data === "no") toast.error("Check your username.");
         else {
           setCodeSent(true);

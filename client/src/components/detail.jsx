@@ -39,9 +39,10 @@ export default function Detail() {
     try {
       // The existing backend sets the upload user without sending a response.
       const setup = new AbortController();
-      void axios.post(api + "/api/upload/user", { email: userInfo.email }, { signal: setup.signal })
+      void axios.post(api + "/api/upload/user", { email: userInfo.email }, { signal: setup.signal, withCredentials: true })
         .catch(() => {});
       await axios.post(api + "/api/upload", body, {
+        withCredentials: true,
         onUploadProgress: ({ loaded, total }) => {
           if (total) setProgress(Math.round(loaded / total * 100));
         },
