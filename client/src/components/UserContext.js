@@ -1,6 +1,10 @@
 import { createContext, useEffect, useState } from "react";
 
-export const api = (process.env.React_App_Host_Api || "").replace(/\/$/, "");
+const originalApi = process.env.React_App_Host_Api || "";
+export const fastApi = process.env.REACT_APP_FASTAPI_URL || "";
+export const backend = fastApi && localStorage.getItem("skybox.backend") === "fastapi"
+  ? "fastapi" : "original";
+export const api = (backend === "fastapi" ? fastApi : originalApi).replace(/\/+$/, "");
 export const UserContext = createContext({});
 
 export function UserContextProvider({ children }) {

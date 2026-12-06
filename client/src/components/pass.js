@@ -1,5 +1,6 @@
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import axios from "axios";
+import { api } from "./UserContext";
 import { toast } from "react-toastify";
 
 export default function Pass() {
@@ -16,7 +17,7 @@ export default function Pass() {
       return;
     }
     try {
-      const { data } = await axios.post("/api/pass", { username, password, cpassword });
+      const { data } = await axios.post(api + "/api/pass", { username, password, cpassword }, { withCredentials: true });
       if (data === "Password updated") {
         toast.success(data);
         navigate("/login");

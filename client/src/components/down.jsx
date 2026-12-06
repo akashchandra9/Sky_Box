@@ -23,7 +23,7 @@ export default function Down() {
     if (!email) return;
     const controller = new AbortController();
     setListStatus("loading");
-    axios.post(api + "/api/files", { email }, { signal: controller.signal })
+    axios.post(api + "/api/files", { email }, { signal: controller.signal, withCredentials: true })
       .then(response => {
         setFiles(response.data);
         setListStatus("ready");
