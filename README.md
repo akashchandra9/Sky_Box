@@ -93,13 +93,15 @@ Express listens on port 5000. You can run both backends simultaneously.
 
 | Setting | Value |
 | --- | --- |
-| Root directory | `server_fastapi` |
+| Root directory | Leave blank (repository root) |
 | Runtime | Python |
-| Build command | `pip install -r requirements.txt` |
-| Start command | `uvicorn main:app --host 0.0.0.0 --port $PORT` |
+| Build command | `pip install -r server_fastapi/requirements.txt` |
+| Start command | `uvicorn main:app --app-dir server_fastapi --host 0.0.0.0 --port $PORT` |
 | Health check path | `/` |
 
 Set the database URL, a persistent `JWT_SECRET`, and `COOKIE_SECURE=true` in Render. Set `ORIGINS` to the exact HTTPS frontend origin without a trailing slash. Separate multiple origins with commas.
+
+Deploy the API first. It serves the committed `client/build` so Safari can send the HTTP-only session cookie on the same origin. Rebuild and commit that directory after client changes. If BUILD_DIR is set, point it to client/build. Keep any custom UPLOAD_DIR absolute when changing the working directory. Back up temporary Render uploads before redeploying.
 
 ### React static site
 
@@ -110,9 +112,10 @@ The client reads these public URLs at build time. Rebuild after changing them. K
 ```dotenv
 React_App_Host_Api=https://skyboxbackend.onrender.com
 REACT_APP_FASTAPI_URL=https://sky-box.onrender.com
+REACT_APP_CLIENT_ORIGIN=https://skybox.onrender.com
 ```
 
-Both APIs must allow the frontend origin. Cross-site session cookies also depend on browser privacy settings. If sign-in succeeds but the session disappears, check cookie handling and consider same-site hosting.
+Set REACT_APP_CLIENT_ORIGIN to the exact public frontend origin in both builds. Selecting FastAPI there opens the workspace on the API domain. Selecting Original returns to the frontend. Local development continues to use the configured API URLs.
 
 ## Client checks
 

@@ -1,7 +1,7 @@
 import { useContext, useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
-import { api, backend, fastApi, UserContext } from "../UserContext";
+import { api, backend, fastApi, selectBackend, UserContext } from "../UserContext";
 
 export default function Navbar() {
   const { userInfo, setUserInfo } = useContext(UserContext);
@@ -35,10 +35,7 @@ export default function Navbar() {
           aria-label="SkyBox server"
           value={backend}
           disabled={signingOut}
-          onChange={event => {
-            localStorage.setItem("skybox.backend", event.target.value);
-            window.location.assign("/");
-          }}
+          onChange={event => selectBackend(event.target.value)}
         >
           <option value="original">Original</option>
           <option value="fastapi" disabled={!fastApi}>FastAPI</option>

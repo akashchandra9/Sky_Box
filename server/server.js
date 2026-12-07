@@ -26,8 +26,11 @@ if (require("node:fs").existsSync(envPath)) {
   process.loadEnvFile(envPath);
 }
 const { MONGO_URI, JWT_SECRET: secret } = process.env;
-if (!MONGO_URI?.trim() || !secret || Buffer.byteLength(secret.trim()) < 32) {
-  throw new Error("Set MONGO_URI and a JWT_SECRET of at least 32 bytes.");
+if (!/^mongodb(?:\+srv)?:\/\//.test(MONGO_URI || "")) {
+  throw new Error("Set MONGO_URI to the MongoDB connection URL only.");
+}
+if (!secret || Buffer.byteLength(secret.trim()) < 32) {
+  throw new Error("Set JWT_SECRET to a random value of at least 32 bytes.");
 }
 const jwt = require("jsonwebtoken");
 const User=require("./Upload"); 
@@ -377,7 +380,11 @@ app.post('/api/delete',(req,res)=>{
 const port = Number(process.env.PORT || 5000);
 mongoose.connect(MONGO_URI, { dbName: "skybox" }).then(() => {
   app.listen(port, () => console.log("MongoDB connected to skybox. Listening on port", port));
-}).catch(() => {
-  console.error("MongoDB connection failed. Check MONGO_URI and Atlas network access.");
+}).catch((error) => {
+  const code = error.code || error.cause?.code;
+  const hint = code === 18 || /authentication failed|bad auth/i.test(error.message)
+    ? "Check the Atlas database username and password."
+    : "Check the cluster hostname, Atlas network access and database permissions.";
+  console.error("MongoDB connection failed", error.name, code || "", hint);
   process.exit(1);
 });
