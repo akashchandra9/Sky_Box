@@ -29,7 +29,7 @@ export default function App() {
             <Route path="/down" element={<Down />} />
           </Routes>
         </main>
-        <ToastContainer position="bottom-right" theme="dark" />
+        <ToastContainer className="sky-notices" position="bottom-right" theme="dark" hideProgressBar autoClose={3500} limit={3} />
       </UserContextProvider>
     </BrowserRouter>
   );

@@ -23,7 +23,8 @@ from psycopg.rows import dict_row
 
 base = Path(__file__).resolve().parent
 root = Path(os.getenv("UPLOAD_DIR", base / "uploads")).resolve()
-build = Path(os.getenv("BUILD_DIR", base / "build"))
+default_build = base / "build" if (base / "build").is_dir() else base.parent / "client" / "build"
+build = Path(os.getenv("BUILD_DIR", default_build))
 load_dotenv(base / ".env")
 key = os.environ["JWT_SECRET"]
 logger = logging.getLogger("uvicorn.error")
@@ -307,7 +308,12 @@ def reset(request: Request, data=Depends(fields)):
     return Text("Password updated")
 
 
-if build.is_dir():
+if (build / "index.html").is_file():
+    def client_page():
+        return FileResponse(build / "index.html", headers={"Cache-Control": "no-cache"})
+
+    for route in ("/", "/login", "/register", "/detail", "/forget", "/pass", "/updo", "/down"):
+        app.add_api_route(route, client_page, methods=["GET"], include_in_schema=False)
     app.mount("/", StaticFiles(directory=build, html=True))
 else:
     @app.get("/")

@@ -21,9 +21,17 @@ var GameModel = require('./Gamemodel');
 const mongoose = require('mongoose')
 const bcrypt = require("bcrypt");
 var Validator = require('validator');
-const { MongoClient, ServerApiVersion } = require('mongodb');
-const salt = bcrypt.genSaltSync(10);
-const secret = "asdfe45we45w345wegw345werjktjwertkj";
+const envPath = path.join(__dirname, ".env");
+if (require("node:fs").existsSync(envPath)) {
+  process.loadEnvFile(envPath);
+}
+const { MONGO_URI, JWT_SECRET: secret } = process.env;
+if (!/^mongodb(?:\+srv)?:\/\//.test(MONGO_URI || "")) {
+  throw new Error("Set MONGO_URI to the MongoDB connection URL only.");
+}
+if (!secret || Buffer.byteLength(secret.trim()) < 32) {
+  throw new Error("Set JWT_SECRET to a random value of at least 32 bytes.");
+}
 const jwt = require("jsonwebtoken");
 const User=require("./Upload"); 
 const cors = require("cors");
@@ -31,33 +39,6 @@ const cookieParser = require("cookie-parser");
 app.use(cookieParser());
 // app.use(cors({ credentials: true, origin: "http://localhost:3000" }));
 // app.use(cors());
-mongoose.connect(
-  "mongodb+srv://akash85213:cneie1eSkFVrXAM5@cluster0.rwzgvis.mongodb.net/?retryWrites=true&w=majority"
-);
-const uri = "mongodb+srv://akash85213:cneie1eSkFVrXAM5@cluster0.rwzgvis.mongodb.net/?retryWrites=true&w=majority";
-const client = new MongoClient(uri, {
-  serverApi: {
-    version: ServerApiVersion.v1,
-    strict: true,
-    deprecationErrors: true,
-  },
-});
-
-async function run() {
-  try {
-    await client.connect();
-    await client.db("admin").command({ ping: 1 });
-    console.log(
-      "Pinged your deployment. You successfully connected to MongoDB!"
-    );
-  } finally {
-    await client.close();
-  }
-}
-run().catch(console.dir);
-
-
-
 app.get('/',(req,res)=>{
     res.end("Hello!!!")
 })
@@ -121,10 +102,6 @@ app.post('/api/forget',(req,res)=>{
     
 })
 
-app.listen(5000,()=>{
-    console.log("server staretd at port 5000")
-})
-
 const fs = require('fs');
 
 // app.post('/api/register',(req,res)=>{
@@ -153,22 +130,20 @@ const fs = require('fs');
 app.post("/register", async (req, res) => {
   try {
     const { username, password, fullname, email } = req.body;
-    // console.log(req.body);
     // console.log("hello");
     fs.mkdir('uploads/'+email,(err)=>{
 
           });
     const userDoc = await User.create({
       username,
-      password: bcrypt.hashSync(password, salt),
+      password: await bcrypt.hash(password, 10),
       fullname,
       email,
     });
 
-    res.json(userDoc);
+    res.json({ _id: userDoc._id, username, fullname, email });
   } catch (e) {
-    console.log(e);
-    res.status(400).json({ error: e.message });
+    res.status(400).json({ error: "Registration failed" });
   } finally {
     res.end();
   }
@@ -178,19 +153,17 @@ app.post('/login',async(req,res)=>{
 
   const { email, password } = req.body;
   const userDoc = await User.findOne({ email });
-  console.log(req.body);
   if (userDoc) {
     const passOk = bcrypt.compareSync(password, userDoc.password);
-    console.log(req.body);
     if (passOk) {
       // Authentication successful
-      jwt.sign({ email, id: userDoc._id }, secret, {}, (err, token) => {
+      jwt.sign({ email, id: userDoc._id }, secret, { expiresIn: "24h" }, (err, token) => {
         if (err) {
           // Handle JWT signing error
           console.error(err);
           res.status(500).json("Internal server error");
         } else {
-          res.cookie("token", token,{ sameSite: 'None', secure: true }).json({
+          res.cookie("token", token,{ sameSite: 'None', secure: true, httpOnly: true }).json({
             id: userDoc._id,
             email,
           });
@@ -209,7 +182,7 @@ app.post('/login',async(req,res)=>{
 app.get("/profile", (req, res) => {
   const { token } = req.cookies;
   jwt.verify(token, secret, {}, (err, info) => {
-    if (err) throw err;
+    if (err) return res.status(401).json({ error: "Please sign in" });
     // console.log(info);
     res.json(info);
   });
@@ -291,7 +264,7 @@ app.post('/api/down',(req,res)=>{
   var usern3=req.body.email
   const { token } = req.cookies;
   jwt.verify(token, secret, {}, async (err, info) => {
-    if (err) {throw err;}
+    if (err) return res.status(401).json({ error: "Please sign in" });
     var filePath = 'uploads/'+usern3+'/'+down3;
   res.download(filePath, down3);
   down3=null;
@@ -387,7 +360,7 @@ app.post('/api/delete',(req,res)=>{
   var usern3=req.body.email
   const { token } = req.cookies;
   jwt.verify(token, secret, {}, async (err, info) => {
-    if (err) {throw err;}
+    if (err) return res.status(401).json({ error: "Please sign in" });
     var filePath = 'uploads/'+usern3+'/'+down3;
     
     fs.unlink(filePath,(error)=>{
@@ -403,3 +376,15 @@ app.post('/api/delete',(req,res)=>{
 
 
 
+
+const port = Number(process.env.PORT || 5000);
+mongoose.connect(MONGO_URI, { dbName: "skybox" }).then(() => {
+  app.listen(port, () => console.log("MongoDB connected to skybox. Listening on port", port));
+}).catch((error) => {
+  const code = error.code || error.cause?.code;
+  const hint = code === 18 || /authentication failed|bad auth/i.test(error.message)
+    ? "Check the Atlas database username and password."
+    : "Check the cluster hostname, Atlas network access and database permissions.";
+  console.error("MongoDB connection failed", error.name, code || "", hint);
+  process.exit(1);
+});
